@@ -5,17 +5,19 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/constants/app_constants.dart';
+import 'core/security/app_lock_wrapper.dart';
+import 'core/performance/performance_config.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Lock to portrait
+  // ── 1. Lock orientation (portrait only) ─────────────────
   await SystemChrome.setPreferredOrientations([
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
   ]);
 
-  // Status bar style
+  // ── 2. Status bar & nav bar styling ─────────────────────
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
     statusBarIconBrightness: Brightness.light,
@@ -23,12 +25,22 @@ void main() async {
     systemNavigationBarIconBrightness: Brightness.light,
   ));
 
-  // Init Hive for offline caching
+  // ── 3. Performance configuration ─────────────────────────
+  await PerformanceConfig.initialize();
+
+  // ── 4. Memory pressure handler ────────────────────────────
+  MemoryManager().init();
+
+  // ── 5. Hive offline cache ─────────────────────────────────
   await Hive.initFlutter();
-  await Hive.openBox('markets');
-  await Hive.openBox('portfolio');
-  await Hive.openBox('settings');
-  await Hive.openBox('news');
+  await Future.wait([
+    Hive.openBox('markets'),
+    Hive.openBox('portfolio'),
+    Hive.openBox('settings'),
+    Hive.openBox('news'),
+    Hive.openBox('orderbook'),
+    Hive.openBox('notifications'),
+  ]);
 
   runApp(
     const ProviderScope(
@@ -51,10 +63,18 @@ class ZebvixApp extends ConsumerWidget {
       darkTheme: AppTheme.darkTheme,
       themeMode: ThemeMode.dark,
       routerConfig: router,
+
+      // ── Smooth scroll behaviour (no Android glow) ────────
+      scrollBehavior: const SmoothScrollBehavior(),
+
       builder: (context, child) {
         return MediaQuery(
+          // Prevent text scaling from system settings (crypto amounts must stay precise)
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
-          child: child!,
+          child: AppLockWrapper(
+            // AppLockWrapper shows biometric/PIN screen when app is locked
+            child: child!,
+          ),
         );
       },
     );

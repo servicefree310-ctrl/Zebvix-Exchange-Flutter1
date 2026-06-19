@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "Nq_gAro8-LPd14HTC5Mcp"
+uri = "file://zebvix-exchange-flutter.zip"
+type = "unspecified"
+title = "Zebvix Exchange — Flutter App (Full Project + All Permissions)"

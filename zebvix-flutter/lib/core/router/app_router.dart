@@ -91,16 +91,26 @@ final routerProvider = Provider<GoRouter>((ref) {
         ],
       ),
 
-      // Main app shell with bottom nav
+      // Main app shell with floating dock
+      // Dock tabs: Home | Markets | [Trade+] | Wallet | Profile
+      // Earn is accessible via push from home quick actions (outside shell)
       ShellRoute(
         builder: (ctx, state, child) => MainShell(child: child),
         routes: [
-          GoRoute(path: '/home', builder: (ctx, state) => const HomeScreen()),
-          GoRoute(path: '/markets', builder: (ctx, state) => const MarketsScreen()),
-          GoRoute(path: '/wallet', builder: (ctx, state) => const WalletScreen()),
-          GoRoute(path: '/earn', builder: (ctx, state) => const EarnScreen()),
-          GoRoute(path: '/profile', builder: (ctx, state) => const ProfileScreen()),
+          GoRoute(path: '/home',    builder: (_, __) => const HomeScreen()),
+          GoRoute(path: '/markets', builder: (_, __) => const MarketsScreen()),
+          GoRoute(path: '/wallet',  builder: (_, __) => const WalletScreen()),
+          GoRoute(path: '/profile', builder: (_, __) => const ProfileScreen()),
         ],
+      ),
+
+      // Earn — outside shell (pushed as full-screen from home/markets)
+      GoRoute(path: '/earn', builder: (_, __) => const EarnScreen()),
+
+      // Futures — default pair redirect
+      GoRoute(
+        path: '/futures',
+        redirect: (_, __) => '/futures/BTCUSDT',
       ),
 
       // Markets

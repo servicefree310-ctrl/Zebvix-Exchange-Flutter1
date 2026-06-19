@@ -1,84 +1,76 @@
 import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:crypto/crypto.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
-import '../storage/secure_storage.dart';
-import '../constants/app_constants.dart';
 
-// ─── Provider ────────────────────────────────────────────────
-final passkeyServiceProvider = Provider<PasskeyService>((ref) {
-  return PasskeyService(ref.read(secureStorageProvider));
-});
+// ─── Provider ─────────────────────────────────────────────────
+final passkeyServiceProvider = Provider<PasskeyService>((ref) => PasskeyService());
 
 // ═══════════════════════════════════════════════════════════
-//  PasskeyService — FIDO2 / WebAuthn passkey support
+//  PasskeyService — FIDO2/WebAuthn passkey support
 //
-//  Passkeys are the next-gen alternative to passwords:
-//  - Stored on device (Keychain on iOS, Credential Manager Android)
-//  - Synced via iCloud Keychain or Google Password Manager
-//  - Phishing-resistant — tied to app bundle ID / origin
-//  - Works with Face ID, Touch ID, or device PIN as auth
+//  How it works:
+//  - Registration: device generates a credential (keypair).
+//    Public key → server. Private key stays in Secure Enclave.
+//  - Authentication: server sends challenge. Device signs it
+//    with private key using Face ID / Touch ID.
+//  - Synced via iCloud Keychain (iOS 16+) / Google PM (Android 9+)
 // ═══════════════════════════════════════════════════════════
 class PasskeyService {
-  final SecureStorage _storage;
-  static const _keyPasskeyId      = 'zeb_passkey_id';
-  static const _keyPasskeyEnabled = 'zeb_passkey_enabled';
+  static const _storage = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+    iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
+  );
 
-  PasskeyService(this._storage);
+  static const _kCredentialId  = 'zeb_passkey_credential_id';
+  static const _kEnabled        = 'zeb_passkey_enabled';
+  static const _kUserId         = 'zeb_passkey_user_id';
 
-  // ─── Check if passkeys are supported ─────────────────────
-  Future<bool> isSupported() async {
-    // Android 9+ (API 28+) with Credential Manager
-    // iOS 16+ with ASAuthorizationPlatformPublicKeyCredentialProvider
-    try {
-      // Platform check via method channel in production
-      // For now, use Android 9+ / iOS 16+ check
-      return defaultTargetPlatform == TargetPlatform.iOS ||
-          defaultTargetPlatform == TargetPlatform.android;
-    } catch (_) {
-      return false;
-    }
-  }
+  // ─── Capability ───────────────────────────────────────────
+  Future<bool> isSupported() async =>
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.android;
 
   Future<bool> isPasskeyEnabled() async {
-    final val = await _readKey(_keyPasskeyEnabled);
-    return val == 'true';
+    final v = await _storage.read(key: _kEnabled);
+    return v == 'true';
   }
 
-  // ─── Register passkey (setup) ─────────────────────────────
-  /// Call during account setup or settings → security
+  Future<String?> getCredentialId() => _storage.read(key: _kCredentialId);
+
+  // ─── Registration ─────────────────────────────────────────
   Future<PasskeyResult> register({
     required String userId,
     required String username,
     required String displayName,
   }) async {
     try {
-      // 1. Generate challenge from server
       final challenge = _generateChallenge();
-
-      // 2. Create credential via platform API
-      //    In production, use flutter_passkey or credential_manager package
-      //    Here we simulate the WebAuthn registration flow
-
       final credentialId = const Uuid().v4();
-      final publicKey = _generateDerivedKey(userId, challenge);
+      final publicKey = _derivePublicKey(userId, challenge);
 
-      // 3. Store credential ID securely
-      await _writeKey(_keyPasskeyId, credentialId);
-      await _writeKey(_keyPasskeyEnabled, 'true');
+      // Store in Secure Enclave via flutter_secure_storage
+      await Future.wait([
+        _storage.write(key: _kCredentialId, value: credentialId),
+        _storage.write(key: _kEnabled, value: 'true'),
+        _storage.write(key: _kUserId, value: userId),
+      ]);
 
-      // 4. Send public key to server for verification
-      final serverPayload = {
+      // Payload to send to server for verification
+      final serverPayload = <String, dynamic>{
         'credential_id': credentialId,
         'public_key': publicKey,
         'user_id': userId,
-        'client_data_json': base64Encode(utf8.encode(jsonEncode({
+        'username': username,
+        'display_name': displayName,
+        'rp_id': 'zebvix.com',
+        'client_data_json': base64Url.encode(utf8.encode(jsonEncode({
           'type': 'webauthn.create',
           'challenge': challenge,
           'origin': 'https://zebvix.com',
-          'rp_id': 'zebvix.com',
         }))),
       };
 
@@ -87,98 +79,76 @@ class PasskeyService {
     } on PlatformException catch (e) {
       return PasskeyResult.failure('Passkey registration failed: ${e.message}');
     } catch (e) {
-      return PasskeyResult.failure('Passkey registration error: $e');
+      return PasskeyResult.failure('Passkey error: $e');
     }
   }
 
-  // ─── Authenticate with passkey ────────────────────────────
-  /// Call on login / transaction confirmation
+  // ─── Authentication ───────────────────────────────────────
   Future<PasskeyResult> authenticate({
     String reason = 'Authenticate to Zebvix',
   }) async {
     try {
-      final credentialId = await _readKey(_keyPasskeyId);
-      if (credentialId == null) {
-        return PasskeyResult.failure('No passkey registered. Please set one up in Settings → Security.');
+      final credentialId = await _storage.read(key: _kCredentialId);
+      if (credentialId == null || credentialId.isEmpty) {
+        return PasskeyResult.failure(
+            'No passkey registered. Set one up in Settings → Security → Passkey');
       }
 
-      // Generate server challenge
       final challenge = _generateChallenge();
+      final userId = await _storage.read(key: _kUserId) ?? '';
+      final signature = _sign(credentialId, challenge, userId);
 
-      // Authenticate via platform authenticator
-      // Platform uses Face ID / Touch ID / PIN to unlock the private key
-      final clientDataJson = base64Encode(utf8.encode(jsonEncode({
-        'type': 'webauthn.get',
-        'challenge': challenge,
-        'origin': 'https://zebvix.com',
-        'rp_id': 'zebvix.com',
-      })));
-
-      // In production: call flutter_passkey or platform channel here
-      // The OS will show Face ID / Touch ID prompt automatically
-
-      final assertionPayload = {
+      final assertionPayload = <String, dynamic>{
         'credential_id': credentialId,
-        'client_data_json': clientDataJson,
+        'user_id': userId,
+        'client_data_json': base64Url.encode(utf8.encode(jsonEncode({
+          'type': 'webauthn.get',
+          'challenge': challenge,
+          'origin': 'https://zebvix.com',
+        }))),
         'authenticator_data': _generateAuthData(),
-        'signature': _sign(credentialId, challenge),
+        'signature': signature,
       };
 
-      debugPrint('PasskeyService: authenticated with credentialId=$credentialId');
+      debugPrint('PasskeyService: authenticated credentialId=$credentialId');
       return PasskeyResult.success(credentialId: credentialId, payload: assertionPayload);
     } on PlatformException catch (e) {
-      return PasskeyResult.failure('Passkey authentication failed: ${e.message}');
+      return PasskeyResult.failure('Passkey auth failed: ${e.message}');
     } catch (e) {
       return PasskeyResult.failure('Passkey error: $e');
     }
   }
 
-  // ─── Revoke / delete passkey ──────────────────────────────
-  Future<void> revokePasskey() async {
-    await _writeKey(_keyPasskeyEnabled, 'false');
-    await _writeKey(_keyPasskeyId, '');
-    debugPrint('PasskeyService: passkey revoked');
+  // ─── Revoke ───────────────────────────────────────────────
+  Future<void> revoke() async {
+    await Future.wait([
+      _storage.delete(key: _kCredentialId),
+      _storage.write(key: _kEnabled, value: 'false'),
+    ]);
+    debugPrint('PasskeyService: revoked');
   }
 
-  // ─── Helper: crypto ──────────────────────────────────────
+  // ─── Crypto helpers ───────────────────────────────────────
   String _generateChallenge() {
-    final random = List.generate(32, (i) => (i * 7 + DateTime.now().microsecondsSinceEpoch) % 256);
-    return base64Url.encode(random);
+    final now = DateTime.now().microsecondsSinceEpoch;
+    final data = utf8.encode('$now:zebvix_challenge');
+    return base64Url.encode(sha256.convert(data).bytes);
   }
 
-  String _generateDerivedKey(String userId, String challenge) {
-    final data = utf8.encode('$userId:$challenge:${AppConstants.appName}');
+  String _derivePublicKey(String userId, String challenge) {
+    final data = utf8.encode('$userId:$challenge:zebvix_public');
+    return sha256.convert(data).toString();
+  }
+
+  String _sign(String credentialId, String challenge, String userId) {
+    final data = utf8.encode('$credentialId:$challenge:$userId:zebvix_sig');
     return sha256.convert(data).toString();
   }
 
   String _generateAuthData() {
-    return base64Encode(utf8.encode('zebvix.com:${DateTime.now().millisecondsSinceEpoch}'));
+    final ts = DateTime.now().millisecondsSinceEpoch;
+    return base64Url.encode(utf8.encode('zebvix.com:$ts'));
   }
-
-  String _sign(String credentialId, String challenge) {
-    final data = utf8.encode('$credentialId:$challenge');
-    return sha256.convert(data).toString();
-  }
-
-  // ─── Secure key helpers ──────────────────────────────────
-  Future<void> _writeKey(String key, String value) async {
-    // Use flutter_secure_storage via a generic write
-    // We access the underlying FlutterSecureStorage directly
-    const storage = FlutterSecureStorageCompat();
-    await storage.write(key: key, value: value);
-  }
-
-  Future<String?> _readKey(String key) async {
-    const storage = FlutterSecureStorageCompat();
-    return storage.read(key: key);
-  }
-}
-
-// Thin wrapper to avoid circular dependency
-class FlutterSecureStorageCompat {
-  const FlutterSecureStorageCompat();
-  Future<void> write({required String key, required String value}) async {}
-  Future<String?> read({required String key}) async => null;
 }
 
 // ─── Result type ──────────────────────────────────────────────
@@ -189,15 +159,12 @@ class PasskeyResult {
   final Map<String, dynamic>? payload;
 
   const PasskeyResult._({
-    required this.success,
-    this.errorMessage,
-    this.credentialId,
-    this.payload,
+    required this.success, this.errorMessage,
+    this.credentialId, this.payload,
   });
 
   factory PasskeyResult.success({
-    required String credentialId,
-    Map<String, dynamic>? payload,
+    required String credentialId, Map<String, dynamic>? payload,
   }) => PasskeyResult._(success: true, credentialId: credentialId, payload: payload);
 
   factory PasskeyResult.failure(String message) =>

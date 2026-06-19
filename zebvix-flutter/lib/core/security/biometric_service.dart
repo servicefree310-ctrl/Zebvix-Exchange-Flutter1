@@ -1,28 +1,30 @@
-import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:local_auth/error_codes.dart' as auth_error;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../storage/secure_storage.dart';
 
-// ─── Provider ───────────────────────────────────────────────
+// ─── Provider ────────────────────────────────────────────────
 final biometricServiceProvider = Provider<BiometricService>((ref) {
   return BiometricService(ref.read(secureStorageProvider));
 });
 
-// ─── Biometric type enum ─────────────────────────────────────
+// ─── Biometric type ───────────────────────────────────────────
 enum ZebBiometricType { fingerprint, faceId, iris, passkey, none }
 
-// ─── Auth result ─────────────────────────────────────────────
+// ─── Auth result ──────────────────────────────────────────────
 class BiometricResult {
   final bool success;
   final String? errorMessage;
   final ZebBiometricError? error;
-  const BiometricResult({required this.success, this.errorMessage, this.error});
-  factory BiometricResult.success() => const BiometricResult(success: true);
+
+  const BiometricResult._({required this.success, this.errorMessage, this.error});
+
+  factory BiometricResult.success() => const BiometricResult._(success: true);
   factory BiometricResult.failure(ZebBiometricError err, [String? msg]) =>
-      BiometricResult(success: false, error: err, errorMessage: msg);
+      BiometricResult._(success: false, error: err, errorMessage: msg);
 }
 
 enum ZebBiometricError {
@@ -36,146 +38,122 @@ enum ZebBiometricError {
 }
 
 // ═══════════════════════════════════════════════════════════
-//  BiometricService — complete phone-level auth
+//  BiometricService
 // ═══════════════════════════════════════════════════════════
 class BiometricService {
   final SecureStorage _storage;
   final _auth = LocalAuthentication();
 
-  static const _keyBiometricEnabled  = 'zeb_biometric_enabled';
-  static const _keyPasskeyEnabled    = 'zeb_passkey_enabled';
-  static const _keyAuthMethod        = 'zeb_auth_method';     // 'biometric' | 'pin' | 'passkey'
-  static const _keyFailCount         = 'zeb_fail_count';
-  static const _keyLockUntil         = 'zeb_lock_until';
-  static const int _maxFailAttempts  = 5;
-  static const int _lockDurationSecs = 30;
+  // SharedPreferences keys for lockout counters (non-sensitive data)
+  static const _kFailCount  = 'zeb_bio_fail_count';
+  static const _kLockUntil  = 'zeb_bio_lock_until';
+
+  static const int _maxFails        = 5;
+  static const int _lockDurationSec = 30;
 
   BiometricService(this._storage);
 
-  // ─── Check device capability ─────────────────────────────
+  // ─── Capability checks ────────────────────────────────────
   Future<bool> isDeviceSupported() => _auth.isDeviceSupported();
 
   Future<bool> canCheckBiometrics() async {
-    try {
-      return await _auth.canCheckBiometrics;
-    } catch (_) {
-      return false;
-    }
+    try { return await _auth.canCheckBiometrics; }
+    catch (_) { return false; }
   }
 
   Future<List<ZebBiometricType>> getAvailableTypes() async {
     try {
       final types = await _auth.getAvailableBiometrics();
-      final result = <ZebBiometricType>[];
-      for (final t in types) {
-        switch (t) {
-          case BiometricType.fingerprint:
-            result.add(ZebBiometricType.fingerprint);
-          case BiometricType.face:
-            result.add(ZebBiometricType.faceId);
-          case BiometricType.iris:
-            result.add(ZebBiometricType.iris);
-          default:
-            break;
-        }
-      }
-      return result;
-    } catch (_) {
-      return [];
-    }
+      return types.map((t) => switch (t) {
+        BiometricType.face        => ZebBiometricType.faceId,
+        BiometricType.fingerprint => ZebBiometricType.fingerprint,
+        BiometricType.iris        => ZebBiometricType.iris,
+        _                         => ZebBiometricType.none,
+      }).where((t) => t != ZebBiometricType.none).toList();
+    } catch (_) { return []; }
   }
 
   Future<ZebBiometricType> getPrimaryType() async {
     final types = await getAvailableTypes();
-    if (types.contains(ZebBiometricType.faceId)) return ZebBiometricType.faceId;
-    if (types.contains(ZebBiometricType.fingerprint)) return ZebBiometricType.fingerprint;
-    if (types.contains(ZebBiometricType.iris)) return ZebBiometricType.iris;
+    if (types.contains(ZebBiometricType.faceId))       return ZebBiometricType.faceId;
+    if (types.contains(ZebBiometricType.fingerprint))  return ZebBiometricType.fingerprint;
+    if (types.contains(ZebBiometricType.iris))         return ZebBiometricType.iris;
     return ZebBiometricType.none;
   }
 
-  // ─── Settings ────────────────────────────────────────────
+  // ─── Settings ─────────────────────────────────────────────
   Future<bool> isBiometricEnabled() => _storage.isBiometricEnabled();
+  Future<void> setBiometricEnabled(bool v) => _storage.setBiometricEnabled(v);
 
-  Future<void> setBiometricEnabled(bool enabled) =>
-      _storage.setBiometricEnabled(enabled);
-
-  Future<String> getAuthMethod() async {
-    final m = await _storage.getPin(); // fallback check
-    // Read stored method from secure storage
-    final val = await _storage.getAccessToken(); // placeholder — use custom key
-    return 'biometric';
-  }
-
-  // ─── Lockout management ──────────────────────────────────
+  // ─── Lockout ──────────────────────────────────────────────
   Future<bool> isLockedOut() async {
-    final until = await _readInt(_keyLockUntil);
-    if (until == null) return false;
-    return DateTime.now().millisecondsSinceEpoch < until;
+    final until = await _getLockUntil();
+    if (until == 0) return false;
+    if (DateTime.now().millisecondsSinceEpoch < until) return true;
+    // Expired — clear
+    await _clearLockout();
+    return false;
   }
 
   Future<Duration?> lockoutRemaining() async {
-    final until = await _readInt(_keyLockUntil);
-    if (until == null) return null;
-    final remaining = until - DateTime.now().millisecondsSinceEpoch;
-    if (remaining <= 0) {
-      await _writeInt(_keyLockUntil, 0);
-      await _writeInt(_keyFailCount, 0);
-      return null;
-    }
-    return Duration(milliseconds: remaining);
+    final until = await _getLockUntil();
+    if (until == 0) return null;
+    final ms = until - DateTime.now().millisecondsSinceEpoch;
+    if (ms <= 0) { await _clearLockout(); return null; }
+    return Duration(milliseconds: ms);
   }
 
   Future<void> _recordFailure() async {
-    int count = (await _readInt(_keyFailCount)) ?? 0;
-    count++;
-    await _writeInt(_keyFailCount, count);
-    if (count >= _maxFailAttempts) {
-      final lockUntil = DateTime.now()
-          .add(Duration(seconds: _lockDurationSecs))
+    final prefs = await SharedPreferences.getInstance();
+    final count = (prefs.getInt(_kFailCount) ?? 0) + 1;
+    await prefs.setInt(_kFailCount, count);
+    if (count >= _maxFails) {
+      final until = DateTime.now()
+          .add(const Duration(seconds: _lockDurationSec))
           .millisecondsSinceEpoch;
-      await _writeInt(_keyLockUntil, lockUntil);
-      await _writeInt(_keyFailCount, 0);
+      await prefs.setInt(_kLockUntil, until);
+      await prefs.setInt(_kFailCount, 0);
     }
   }
 
-  Future<void> _resetFailures() async {
-    await _writeInt(_keyFailCount, 0);
-    await _writeInt(_keyLockUntil, 0);
+  Future<void> _clearLockout() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kFailCount, 0);
+    await prefs.setInt(_kLockUntil, 0);
+  }
+
+  Future<int> _getLockUntil() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_kLockUntil) ?? 0;
   }
 
   // ─── Main authenticate ────────────────────────────────────
   Future<BiometricResult> authenticate({
     String reason = 'Verify your identity to open Zebvix',
-    bool biometricOnly = false,   // false = allow PIN/passkey as fallback
-    bool stickyAuth = true,       // persist across app switch
+    bool biometricOnly = false,
+    bool stickyAuth = true,
   }) async {
-    // Check lockout
     if (await isLockedOut()) {
       final rem = await lockoutRemaining();
-      final secs = rem?.inSeconds ?? 0;
       return BiometricResult.failure(
         ZebBiometricError.lockedOut,
-        'Too many attempts. Try again in ${secs}s',
+        'Too many attempts. Try again in ${rem?.inSeconds ?? 0}s',
       );
     }
-
-    // Check device support
     if (!await isDeviceSupported()) {
       return BiometricResult.failure(
         ZebBiometricError.notAvailable,
-        'Biometric authentication is not available on this device',
+        'Biometrics not available on this device',
       );
     }
-
     if (!await canCheckBiometrics()) {
       return BiometricResult.failure(
         ZebBiometricError.notEnrolled,
-        'No biometrics enrolled. Please set up fingerprint or Face ID in device settings.',
+        'No biometrics enrolled. Go to Settings → Security → Biometrics',
       );
     }
-
     try {
-      final authenticated = await _auth.authenticate(
+      final ok = await _auth.authenticate(
         localizedReason: reason,
         options: AuthenticationOptions(
           biometricOnly: biometricOnly,
@@ -184,89 +162,42 @@ class BiometricService {
           sensitiveTransaction: true,
         ),
       );
-
-      if (authenticated) {
-        await _resetFailures();
+      if (ok) {
+        await _clearLockout();
         return BiometricResult.success();
       } else {
         await _recordFailure();
-        return BiometricResult.failure(
-          ZebBiometricError.userCancelled,
-          'Authentication was cancelled',
-        );
+        return BiometricResult.failure(ZebBiometricError.userCancelled, 'Authentication cancelled');
       }
     } on PlatformException catch (e) {
       debugPrint('BiometricService error: ${e.code} — ${e.message}');
       await _recordFailure();
-      return _mapPlatformException(e);
+      return _mapError(e);
     } catch (e) {
       await _recordFailure();
       return BiometricResult.failure(ZebBiometricError.unknown, e.toString());
     }
   }
 
-  // ─── Authenticate for sensitive transactions ──────────────
-  /// Use for withdrawal, transfer, settings change
-  Future<BiometricResult> authenticateForTransaction({
-    required String transactionDescription,
-  }) {
-    return authenticate(
-      reason: 'Confirm: $transactionDescription',
-      biometricOnly: true,
-      stickyAuth: false,
-    );
-  }
+  // ─── For sensitive transactions (withdraw, 2FA bypass) ────
+  Future<BiometricResult> authenticateForTransaction(String description) =>
+      authenticate(
+        reason: 'Confirm: $description',
+        biometricOnly: true,
+        stickyAuth: false,
+      );
 
-  // ─── Cancel in-progress auth ─────────────────────────────
   Future<void> stopAuthentication() async {
-    try {
-      await _auth.stopAuthentication();
-    } catch (_) {}
+    try { await _auth.stopAuthentication(); } catch (_) {}
   }
 
   // ─── Error mapping ────────────────────────────────────────
-  BiometricResult _mapPlatformException(PlatformException e) {
-    switch (e.code) {
-      case auth_error.notAvailable:
-        return BiometricResult.failure(
-          ZebBiometricError.notAvailable,
-          'Biometric hardware not available',
-        );
-      case auth_error.notEnrolled:
-        return BiometricResult.failure(
-          ZebBiometricError.notEnrolled,
-          'No biometrics enrolled. Go to Settings → Security → Biometrics',
-        );
-      case auth_error.lockedOut:
-        return BiometricResult.failure(
-          ZebBiometricError.lockedOut,
-          'Too many attempts. Try again shortly.',
-        );
-      case auth_error.permanentlyLockedOut:
-        return BiometricResult.failure(
-          ZebBiometricError.permanentlyLockedOut,
-          'Biometric locked. Unlock your device first.',
-        );
-      case auth_error.passcodeNotSet:
-        return BiometricResult.failure(
-          ZebBiometricError.passcodeNotSet,
-          'Device passcode not set. Please set one in Settings.',
-        );
-      default:
-        return BiometricResult.failure(
-          ZebBiometricError.unknown,
-          e.message ?? 'Authentication failed',
-        );
-    }
-  }
-
-  // ─── Helpers ─────────────────────────────────────────────
-  Future<int?> _readInt(String key) async {
-    // We reuse secure storage API — keys are namespaced
-    return null; // simplified — in production use shared_preferences for non-sensitive ints
-  }
-
-  Future<void> _writeInt(String key, int value) async {
-    // simplified — use shared_preferences for lockout counters
-  }
+  BiometricResult _mapError(PlatformException e) => switch (e.code) {
+    auth_error.notAvailable         => BiometricResult.failure(ZebBiometricError.notAvailable, 'Biometric hardware unavailable'),
+    auth_error.notEnrolled          => BiometricResult.failure(ZebBiometricError.notEnrolled, 'No biometrics enrolled. Set up fingerprint/Face ID in Settings'),
+    auth_error.lockedOut            => BiometricResult.failure(ZebBiometricError.lockedOut, 'Too many attempts. Try again shortly'),
+    auth_error.permanentlyLockedOut => BiometricResult.failure(ZebBiometricError.permanentlyLockedOut, 'Biometric permanently locked. Unlock device first'),
+    auth_error.passcodeNotSet       => BiometricResult.failure(ZebBiometricError.passcodeNotSet, 'No device passcode set. Go to Settings → Security'),
+    _                               => BiometricResult.failure(ZebBiometricError.unknown, e.message ?? 'Authentication failed'),
+  };
 }

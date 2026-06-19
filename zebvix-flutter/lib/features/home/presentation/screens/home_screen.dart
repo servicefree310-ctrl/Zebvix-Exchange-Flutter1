@@ -17,17 +17,14 @@ class HomeScreen extends ConsumerStatefulWidget {
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends ConsumerState<HomeScreen>
-    with SingleTickerProviderStateMixin {
+class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _balanceVisible = true;
-  late TabController _tabCtrl;
   final _scrollCtrl = ScrollController();
   bool _titleShrunk = false;
 
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 3, vsync: this);
     _scrollCtrl.addListener(() {
       final shrunk = _scrollCtrl.offset > 80;
       if (shrunk != _titleShrunk) setState(() => _titleShrunk = shrunk);
@@ -36,7 +33,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   @override
   void dispose() {
-    _tabCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -332,14 +328,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   // ── Quick actions ────────────────────────────────────────
   Widget _buildQuickActions() {
     final actions = [
-      _QA(icon: Icons.arrow_downward_rounded,      label: 'Deposit',  color: AppColors.bullish,           route: '/deposit'),
-      _QA(icon: Icons.arrow_upward_rounded,         label: 'Withdraw', color: AppColors.bearish,           route: '/withdraw'),
-      _QA(icon: Icons.swap_horiz_rounded,           label: 'Transfer', color: const Color(0xFF4A90E2),     route: '/transfer'),
-      _QA(icon: Icons.add_shopping_cart_rounded,    label: 'Buy',      color: AppColors.primary,           route: '/spot/BTCUSDT'),
-      _QA(icon: Icons.currency_exchange_rounded,    label: 'Convert',  color: const Color(0xFFE67E22),     route: '/convert'),
-      _QA(icon: Icons.people_alt_rounded,           label: 'P2P',      color: const Color(0xFF9B59B6),     route: '/p2p'),
-      _QA(icon: Icons.auto_graph_rounded,           label: 'AI Trade', color: const Color(0xFF1DA2B4),     route: '/ai-trading'),
-      _QA(icon: Icons.card_giftcard_rounded,        label: 'Rewards',  color: const Color(0xFFFF6B6B),     route: '/rewards'),
+      _QA(icon: Icons.arrow_downward_rounded,      label: 'Deposit',  color: AppColors.bullish,           route: '/deposit',       push: true),
+      _QA(icon: Icons.arrow_upward_rounded,         label: 'Withdraw', color: AppColors.bearish,           route: '/withdraw',      push: true),
+      _QA(icon: Icons.swap_horiz_rounded,           label: 'Transfer', color: const Color(0xFF4A90E2),     route: '/transfer',      push: true),
+      _QA(icon: Icons.add_shopping_cart_rounded,    label: 'Buy',      color: AppColors.primary,           route: '/spot/BTCUSDT',  push: true),
+      _QA(icon: Icons.currency_exchange_rounded,    label: 'Convert',  color: const Color(0xFFE67E22),     route: '/convert',       push: true),
+      _QA(icon: Icons.people_alt_rounded,           label: 'P2P',      color: const Color(0xFF9B59B6),     route: '/p2p',           push: true),
+      _QA(icon: Icons.auto_graph_rounded,           label: 'AI Trade', color: const Color(0xFF1DA2B4),     route: '/ai-trading',    push: true),
+      _QA(icon: Icons.savings_outlined,             label: 'Earn',     color: const Color(0xFF27AE60),     route: '/earn',          push: true),
     ];
 
     return Padding(
@@ -376,7 +372,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   Widget _buildQAItem(_QA a) {
     return GestureDetector(
-      onTap: () { HapticFeedback.selectionClick(); context.push(a.route); },
+      onTap: () {
+        HapticFeedback.selectionClick();
+        if (a.push) { context.push(a.route); } else { context.go(a.route); }
+      },
       child: SizedBox(
         width: 72,
         child: Column(
@@ -611,8 +610,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 // ─── Sub-widgets ──────────────────────────────────────────────
 
 class _QA {
-  final IconData icon; final String label; final Color color; final String route;
-  const _QA({required this.icon, required this.label, required this.color, required this.route});
+  final IconData icon;
+  final String label;
+  final Color color;
+  final String route;
+  final bool push;
+  const _QA({
+    required this.icon, required this.label,
+    required this.color, required this.route,
+    this.push = false,
+  });
 }
 
 class _WalletChip extends StatelessWidget {

@@ -28,6 +28,14 @@ class AppColors {
   static const Color bearish = Color(0xFFF6465D);
   static const Color neutral = Color(0xFF848E9C);
 
+  // Surface aliases (used by widgets)
+  static const Color surface2   = Color(0xFF2B3139);
+  static const Color surface3   = Color(0xFF363C45);
+  static const Color border     = Color(0xFF2B3139);
+
+  // Text aliases
+  static const Color textTertiary = Color(0xFF5E6673);
+
   // Border
   static const Color borderColor = Color(0xFF2B3139);
   static const Color borderLight = Color(0xFF363C45);

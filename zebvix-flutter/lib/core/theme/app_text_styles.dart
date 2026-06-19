@@ -91,6 +91,10 @@ class AppTextStyles {
     color: AppColors.textSecondary,
   );
 
+  // Aliases used by status modal and widgets
+  static const TextStyle heading3  = h3;
+  static const TextStyle bodySmall = caption;
+
   static const TextStyle button = TextStyle(
     fontFamily: 'Inter',
     fontSize: 15,

@@ -1,0 +1,658 @@
+# Build Zebvix Exchange Mobile App (Flutter)
+
+Build a world-class cryptocurrency exchange mobile application in Flutter 3.x using Material 3 with a premium Binance-level UI/UX.
+
+## Important Rules
+
+* Do NOT create dummy APIs.
+* Use the existing Zebvix backend APIs.
+* Reuse the existing authentication, wallet, trading, KYC, deposit, withdrawal and admin APIs.
+* Every screen must be production-ready.
+* Responsive for Android and iOS.
+* Dark mode first with optional light mode.
+* Smooth animations (60 FPS).
+* Glassmorphism + modern gradients.
+* Skeleton loading.
+* Pull to refresh.
+* Infinite pagination.
+* Secure token storage.
+* JWT authentication.
+* WebSocket support for live prices.
+* Offline caching using Hive.
+* Riverpod for state management.
+* Dio for networking.
+* GoRouter navigation.
+* flutter_secure_storage for secrets.
+
+---
+
+# Branding
+
+App Name:
+Zebvix
+
+Primary Color:
+#FCD535
+
+Secondary:
+#111827
+
+Background:
+#0B0E11
+
+Accent:
+#1E2329
+
+Fonts:
+Inter
+
+Logo:
+Use Zebvix logo.
+
+---
+
+# Splash Screen
+
+Animated logo
+
+Loading animation
+
+API health check
+
+App version check
+
+Maintenance mode check
+
+Auto login
+
+---
+
+# Authentication
+
+Login
+
+Register
+
+Forgot Password
+
+Reset Password
+
+OTP Verification
+
+Email Verification
+
+Phone Verification
+
+Referral Code
+
+Google Login
+
+Apple Login
+
+Biometric Login
+
+PIN Lock
+
+2FA
+
+---
+
+# Home
+
+Total Portfolio
+
+Today's PNL
+
+Wallet Balance
+
+Spot Wallet
+
+Funding Wallet
+
+Futures Wallet
+
+Earn Wallet
+
+Auto Invest Wallet
+
+Quick Actions
+
+Deposit
+
+Withdraw
+
+Transfer
+
+Buy Crypto
+
+Sell Crypto
+
+Markets
+
+Trending Coins
+
+Top Gainers
+
+Top Losers
+
+News
+
+Announcements
+
+Promotional banners
+
+Live price ticker
+
+Market overview
+
+Watchlist
+
+Favorites
+
+Recent transactions
+
+Referral summary
+
+Reward cards
+
+Daily check-in
+
+---
+
+# Markets
+
+Search
+
+Categories
+
+Favorites
+
+Spot
+
+Futures
+
+ETF
+
+Options
+
+Sort
+
+Filters
+
+Charts
+
+Coin Details
+
+Order Book
+
+Trades
+
+Depth
+
+Market Statistics
+
+Price Alerts
+
+---
+
+# Spot Trading
+
+Professional Binance-like interface
+
+TradingView Full Screen Chart
+
+Order Book
+
+Recent Trades
+
+Trade History
+
+Open Orders
+
+Order History
+
+Market
+
+Limit
+
+Stop Limit
+
+OCO
+
+Trailing Stop
+
+TP/SL
+
+Cross Wallet
+
+Balance Preview
+
+Fee Preview
+
+Slippage
+
+Order Confirmation
+
+---
+
+# Futures Trading
+
+USDT Futures
+
+Coin Margined Futures
+
+Cross Margin
+
+Isolated Margin
+
+Leverage Slider
+
+Funding Rate
+
+Liquidation Price
+
+Risk Meter
+
+Position History
+
+Open Positions
+
+TPSL
+
+Reduce Only
+
+Close Position
+
+Auto Margin
+
+Advanced Chart
+
+---
+
+# AI Trading
+
+AI Dashboard
+
+AI Signal
+
+AI Portfolio
+
+Risk Score
+
+Profit Graph
+
+AI Strategies
+
+Strategy Marketplace
+
+AI Subscription
+
+Daily Profit
+
+Monthly Profit
+
+Yearly Profit
+
+Performance History
+
+AI Settings
+
+Stop AI
+
+Start AI
+
+---
+
+# Auto Invest
+
+Deposit
+
+Withdraw
+
+Daily Earnings
+
+Portfolio
+
+Profit History
+
+Investment Plans
+
+Auto Compounding
+
+Reinvest
+
+Statistics
+
+Graphs
+
+Transaction History
+
+---
+
+# Earn
+
+Flexible
+
+Locked
+
+Staking
+
+Launchpool
+
+Dual Investment
+
+Rewards
+
+Interest History
+
+Redeem
+
+Subscription
+
+---
+
+# Wallet
+
+Spot
+
+Funding
+
+Earn
+
+Futures
+
+Convert
+
+Transfer
+
+Deposit
+
+Withdraw
+
+History
+
+Address Book
+
+Network Selection
+
+QR Scanner
+
+Generate Address
+
+Memo Support
+
+Whitelist
+
+---
+
+# Fiat
+
+INR Deposit
+
+INR Withdrawal
+
+UPI
+
+IMPS
+
+NEFT
+
+Bank Transfer
+
+Cards
+
+Payment Gateway
+
+History
+
+---
+
+# P2P
+
+Buy
+
+Sell
+
+Create Offer
+
+Orders
+
+Chat
+
+Dispute
+
+Appeal
+
+Merchant
+
+Ratings
+
+Payment Methods
+
+Escrow
+
+---
+
+# Copy Trading
+
+Top Traders
+
+Follow
+
+Performance
+
+Portfolio
+
+ROI
+
+History
+
+Copy Settings
+
+Risk Controls
+
+---
+
+# Convert
+
+Instant Swap
+
+Preview
+
+Rate Lock
+
+History
+
+---
+
+# Rewards
+
+Referral
+
+Invite Friends
+
+Commission
+
+Creator Program
+
+Daily Rewards
+
+Bonus
+
+Coupons
+
+Tasks
+
+Campaigns
+
+Leaderboard
+
+---
+
+# Notifications
+
+Push
+
+Email
+
+SMS
+
+Announcements
+
+Price Alerts
+
+Security Alerts
+
+Order Alerts
+
+---
+
+# Security
+
+Profile
+
+KYC
+
+Identity Verification
+
+PAN
+
+Aadhaar
+
+Passport
+
+Driving License
+
+Face Verification
+
+Selfie
+
+Bank Verification
+
+Security Center
+
+Change Password
+
+PIN
+
+Biometric
+
+2FA
+
+Login Devices
+
+Withdrawal Whitelist
+
+Anti Phishing Code
+
+API Keys
+
+Session Management
+
+---
+
+# Banking
+
+Add Bank
+
+Verify
+
+Primary Account
+
+UPI
+
+Beneficiary
+
+History
+
+Withdraw Limits
+
+---
+
+# Settings
+
+Theme
+
+Language
+
+Currency
+
+Notifications
+
+Security
+
+Privacy
+
+About
+
+Support
+
+Help Center
+
+Terms
+
+Privacy Policy
+
+Version
+
+Logout
+
+Delete Account
+
+---
+
+# Support
+
+Live Chat
+
+Ticket System
+
+FAQ
+
+Telegram
+
+Email
+
+Phone
+
+Status
+
+---
+
+# Admin Integration
+
+Every feature must consume existing Zebvix APIs.
+
+No mock data.
+
+No fake balances.
+
+Real-time WebSocket updates.
+
+---
+
+# UI Quality
+
+The UI should be better than Binance, Bybit, OKX and KuCoin.
+
+Premium gradients
+
+Premium cards
+
+Smooth animations
+
+Beautiful charts
+
+Professional typography
+
+Advanced trading experience
+
+Modern crypto dashboard
+
+Production ready
+
+Pixel perfect
+
+App Store and Play Store ready.
+
+Generate complete Flutter project with clean architecture, modular structure, reusable widgets, localization, testing support, and production-quality code.
